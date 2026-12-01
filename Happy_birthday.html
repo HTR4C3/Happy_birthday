@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>С Днём Рождения!</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body { height: 100%; overflow: hidden; }
+
+  body {
+    font-family: Arial, Helvetica, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 60px;
+    background-color: #ffffff;
+    transition: background-color 1.2s ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  #stage {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 60px;
+    padding: 0 20px;
+    text-align: center;
+  }
+
+  h1 {
+    font-size: clamp(40px, 9vw, 130px);
+    font-weight: 900;
+    letter-spacing: 2px;
+    line-height: 1.15;
+  }
+
+  /* Режим плавания: буквы переливаются градиентом (цикл 1 секунда) */
+  h1.gradient-on {
+    background: linear-gradient(90deg, #fff59d, #ff8a65, #b39ddb, #fff59d);
+    background-size: 200% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
+    animation: shimmer 1s linear infinite;
+  }
+
+  @keyframes shimmer {
+    from { background-position: 0% 50%; }
+    to   { background-position: 200% 50%; }
+  }
+
+  /* Тень под буквами, чтобы градиент оставался читаемым */
+  #title { text-shadow: none; }
+
+  #randomBtn {
+    padding: 16px 40px;
+    font-size: 20px;
+    font-weight: bold;
+    border: 3px solid;
+    border-radius: 12px;
+    cursor: pointer;
+    transition: transform 0.15s ease, opacity 0.8s ease;
+    min-height: 56px;
+    min-width: 220px;
+  }
+
+  #randomBtn:hover { transform: scale(1.05); }
+  #randomBtn:active { transform: scale(0.97); }
+  #randomBtn.hidden { opacity: 0; pointer-events: none; }
+
+  #confettiCanvas {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 10;
+  }
+</style>
+</head>
+<body>
+  <canvas id="confettiCanvas"></canvas>
+
+  <div id="stage">
+    <h1 id="title">С ДНЁМ РОЖДЕНИЯ!</h1>
+    <button id="randomBtn">Сменить цвет 🎨</button>
+  </div>
+
+<script>
+(function () {
+  const btn     = document.getElementById('randomBtn');
+  const body    = document.body;
+  const stage   = document.getElementById('stage');
+  const title   = document.getElementById('title');
+  const canvas  = document.getElementById('confettiCanvas');
+  const ctx     = canvas.getContext('2d');
+
+  /* ---------- Семь цветов радуги, без повторов ---------- */
+  // dark: true — фон тёмный, текст будет светлым
+  const RAINBOW = [
+    { name: 'Красный',    css: 'hsl(0, 85%, 45%)',   dark: true  },
+    { name: 'Оранжевый',  css: 'hsl(25, 90%, 55%)',  dark: false },
+    { name: 'Жёлтый',     css: 'hsl(52, 95%, 55%)',  dark: false },
+    { name: 'Зелёный',    css: 'hsl(130, 70%, 40%)', dark: true  },
+    { name: 'Голубой',    css: 'hsl(195, 80%, 55%)', dark: false },
+    { name: 'Синий',      css: 'hsl(225, 80%, 45%)', dark: true  },
+    { name: 'Фиолетовый', css: 'hsl(275, 70%, 50%)', dark: true  }
+  ];
+
+  let remaining = RAINBOW.slice(); // ещё не выпавшие цвета
+
+  /* ---------- Палитры градиента надписи ---------- */
+  const GRAD_DARK_BG  = ['#fff59d', '#ffab91', '#b39ddb', '#fff59d']; // на тёмном фоне — светлые
+  const GRAD_LIGHT_BG = ['#1a1a2e', '#c62828', '#4a148c', '#1a1a2e']; // на светлом — глубокие тёмные
+
+  function applyContrast(isDark) {
+    title.style.color = isDark ? '#ffffff' : '#1a1a1a';
+    title.style.textShadow = isDark
+      ? '2px 2px 6px rgba(0,0,0,0.6)'
+      : '2px 2px 6px rgba(255,255,255,0.6)';
+    btn.style.color = isDark ? '#ffffff' : '#1a1a1a';
+    btn.style.backgroundColor = isDark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.15)';
+    btn.style.borderColor = isDark ? '#ffffff' : '#1a1a1a';
+  }
+
+  /* ---------- Конфетти ---------- */
+  let parts = [];
+  const DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+  function resizeCanvas() {
+    canvas.width  = window.innerWidth  * DPR;
+    canvas.height = window.innerHeight * DPR;
+    canvas.style.width  = window.innerWidth  + 'px';
+    canvas.style.height = window.innerHeight + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  resizeCanvas();
+  window.addEventListener('resize', resizeCanvas);
+
+  // Уникальные оттенки внутри залпа: равномерно по кругу радуги + случайный сдвиг
+  function uniqueHues(n) {
+    const shift = Math.random() * 360;
+    return Array.from({ length: n }, (_, i) => Math.round((shift + i * 360 / n) % 360));
+  }
+
+  function burstConfetti(x, y, n) {
+    const hues = uniqueHues(n);
+    for (let i = 0; i < n; i++) {
+      const angle = -Math.PI / 2 + (Math.random() - 0.5) * 2.2; // веером вверх
+      const speed = 7 + Math.random() * 8;
+      parts.push({
+        x: x, y: y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        size: 5 + Math.random() * 7,
+        rot: Math.random() * Math.PI,
+        vr: (Math.random() - 0.5) * 0.3,
+        color: 'hsl(' + hues[i] + ', 95%, ' + (45 + Math.random() * 25) + '%)',
+        round: Math.random() < 0.4,
+        life: 1
+      });
+    }
+  }
+
+  function tick() {
+    ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    parts = parts.filter(p => p.life > 0 && p.y < window.innerHeight + 40);
+    for (const p of parts) {
+      p.vy += 0.18;          // гравитация
+      p.vx *= 0.985;         // сопротивление воздуха
+      p.vy *= 0.985;
+      p.x += p.vx;
+      p.y += p.vy;
+      p.rot += p.vr;
+      p.life -= 0.006;
+      ctx.save();
+      ctx.globalAlpha = Math.max(p.life, 0);
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = p.color;
+      if (p.round) {
+        ctx.beginPath();
+        ctx.arc(0, 0, p.size / 2, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
+      }
+      ctx.restore();
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+
+  /* ---------- Плавание надписи ---------- */
+  let floating = false;
+  let floatStart = 0;
+  const FLOAT_PERIOD = 22000; // полный круг ~22 секунды
+
+  function floatStep(ts) {
+    if (!floating) return;
+    if (!floatStart) floatStart = ts;
+    const t = ((ts - floatStart) % FLOAT_PERIOD) / FLOAT_PERIOD;
+
+    // Маршрут: верх-лево → верх-право → низ-право → низ-лево → по кругу
+    const corners = [
+      [15, 20], [85, 20], [85, 80], [15, 80]
+    ];
+    const seg = Math.floor(t * 4);
+    const local = t * 4 - seg;
+    const ease = 0.5 - Math.cos(Math.PI * local) / 2; // плавное ускорение-торможение
+    const a = corners[seg], b = corners[(seg + 1) % 4];
+
+    stage.style.position = 'fixed';
+    stage.style.left = (a[0] + (b[0] - a[0]) * ease) + '%';
+    stage.style.top  = (a[1] + (b[1] - a[1]) * ease) + '%';
+    stage.style.transform = 'translate(-50%, -50%)';
+
+    requestAnimationFrame(floatStep);
+  }
+
+  function startFloating() {
+    floating = true;
+    title.classList.add('gradient-on');
+    requestAnimationFrame(floatStep);
+  }
+
+  /* ---------- Клики по кнопке ---------- */
+  btn.addEventListener('click', () => {
+    if (!remaining.length) return;
+
+    const idx = Math.floor(Math.random() * remaining.length);
+    const color = remaining.splice(idx, 1)[0];
+
+    body.style.backgroundColor = color.css;
+    applyContrast(color.dark);
+
+    // Залп конфетти из центра кнопки
+    const r = btn.getBoundingClientRect();
+    burstConfetti(r.left + r.width / 2, r.top + r.height / 2, 90);
+
+    // Цвета закончились — кнопка исчезает, начинается финал
+    if (!remaining.length) {
+      setTimeout(() => {
+        btn.classList.add('hidden');
+        setTimeout(() => {
+          btn.remove();
+          startFloating();
+        }, 850);
+      }, 300);
+    }
+  });
+})();
+</script>
+</body>
+</html>
